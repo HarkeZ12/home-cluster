@@ -1,0 +1,5 @@
+# Copy to `hosts` and put in your own machines.
+# slots = how many MPI processes may run there (hardware threads).
+# The machine you run mpirun on usually goes first, so rank 0 lands there.
+192.168.0.25 slots=8     # laptop, i5-8265U (4 cores / 8 threads)
+192.168.0.14 slots=12    # desktop (WSL2), Ryzen 5 3600 (6 cores / 12 threads)
