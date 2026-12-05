@@ -2,9 +2,9 @@
 
 A two-machine MPI cluster built from what was at home: a laptop on Wi-Fi and a desktop running Ubuntu in WSL2, plus the desktop's GTX 1070 through CUDA. Five programs, measured until the numbers made sense.
 
-![Two galaxies colliding, 100000 stars](images/galaxies.webp)
+![Two galaxies merging](images/galaxies.webp)
 
-*Two disk galaxies colliding: 100000 stars, every one pulling on every other, 2400 steps in 3.6 minutes on the GTX 1070 ([full video](images/galaxies.mp4)).*
+*Two disk galaxies with dark matter halos merge into one elliptical galaxy: 150000 particles, every one pulling on every other, 3000 steps in 9 minutes on the GTX 1070 ([full video](images/galaxies.mp4)). The same merger with a million particles and the Barnes-Hut tree took 56 minutes on the desktop's CPU ([video](images/galaxies_1m.mp4)).*
 
 | | Laptop | Desktop |
 |---|---|---|
@@ -20,7 +20,7 @@ A two-machine MPI cluster built from what was at home: a laptop on Wi-Fi and a d
 | `mandelbrot/mandelbrot_static.c` | Rows split evenly, results gathered at the end. The slowest rank decides the time. |
 | `mandelbrot/mandelbrot_dynamic.c` | Master-worker: workers ask for chunks of rows, faster machines take more. Results stream back while others compute. |
 | `hybrid/mandelbrot_hybrid.c` + `mandelbrot_gpu.cu` | The same with one GPU worker; each worker says how big a chunk it wants. |
-| `nbody/galaxies.c` + `galaxies_gpu.cu` | Two colliding galaxies, direct N-body (N² forces). Hierarchical exchange between machines, optional GPU, renders the video above straight into ffmpeg. |
+| `nbody/galaxies.c` + `galaxies_gpu.cu` + `tree.c` | Two galaxies with dark matter halos merging. Direct N-body (N² forces, CPU or GPU) or a Barnes-Hut tree (N log N) with load balancing by measured time. Hierarchical exchange between machines; renders the video above straight into ffmpeg. |
 | `life/life.c` | Game of Life with halo exchange: neighbours swap edge rows every step, like real simulation codes. Equal or speed-weighted row split. |
 | `tools/pingpong.c` | Latency and bandwidth between two ranks. |
 | `tools/hello.c` | Which rank runs where. |
@@ -53,6 +53,8 @@ Full tables in [docs/results.md](docs/results.md).
 | both, hierarchical exchange | 186-206 |
 | desktop GPU | 12.6 |
 
+**Galaxies, 1 million particles, seconds per step (desktop)**: direct on the GPU 6.44, Barnes-Hut tree on 12 CPU ranks 0.91.
+
 What the numbers taught:
 
 - **Too little work loses to the network.** With 2000 iterations the cluster took 1.45 s against 0.61 s for the desktop alone: computing got faster by 0.1 s, sending the 6 MB image over Wi-Fi cost 0.75 s.
@@ -64,6 +66,8 @@ What the numbers taught:
 - **Benchmarks must look like the real work.** Calibrating on a block that fits in cache overrated the laptop, whose memory is slower.
 - **Collectives do not know your network.** `MPI_Allgatherv` over 20 ranks on two machines was 8x slower than one machine: its ring crossed Wi-Fi in almost every step. Gathering per machine first and swapping whole machine blocks once made it 6x faster.
 - **Check the physics, not just the speed.** With too little softening, stars passing close to a core gained energy from nowhere: 23% drift over the collision. Fixing that cost nothing in speed.
+- **A better algorithm beats better hardware.** The Barnes-Hut tree on the desktop's CPU handles a million particles 7x faster than the GPU computing all 10^12 pairs, at 0.4% force error.
+- **The faster the computation, the more the network shows.** The tree cut computation 20x but not the data to exchange, so the two machines over Wi-Fi went from roughly even with the desktop alone to 3x slower than it.
 - **One gaming GPU beats the CPU cluster**, and float is 10x faster than double on it (FP64 runs at 1/32 rate on a GTX 1070), at the cost of 0.36% changed pixels.
 - **Measure more than once.** One Game of Life run at 63.8 ms/step looked like a win; repeating it showed noise.
 
@@ -82,8 +86,9 @@ MPI="--use-hwthread-cpus --mca btl_tcp_if_include 192.168.0.0/24 --mca oob_tcp_i
 mpirun $MPI -np 20 --hostfile hosts ./bin/mandelbrot_dynamic 20000 10
 mpirun $MPI -np 20 --hostfile hosts ./bin/mandelbrot_hybrid 20000 10 100 gpu
 mpirun $MPI -np 20 --hostfile hosts ./bin/life 12000 12000 30 auto
-mpirun $MPI -np 20 --hostfile hosts ./bin/galaxies 40000 100 4 none auto hier
-mpirun --use-hwthread-cpus -np 1 ./bin/galaxies 100000 2400 4 galaxies.mp4 auto hier gpu   # on the GPU machine
+mpirun $MPI -np 20 --hostfile hosts ./bin/galaxies 40000 100                 # direct N^2
+mpirun $MPI -np 20 --hostfile hosts ./bin/galaxies 1000000 20 --tree          # Barnes-Hut
+mpirun --use-hwthread-cpus -np 1 ./bin/galaxies 150000 3000 --gpu --every 3 --out galaxies.mp4   # GPU machine
 mpirun --hostfile hosts -np 2 --map-by node ./bin/pingpong
 ```
 

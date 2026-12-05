@@ -106,9 +106,9 @@ The checksum is identical for 1, 5, 8, 12 and 20 processes and every distributio
 - Turning off Wi-Fi power saving made no measurable difference.
 - One lucky run at 63.8 ms/step looked like a clear win. Three repetitions showed it was noise.
 
-## Colliding galaxies: direct N-body (nbody/)
+## Colliding galaxies: N-body (nbody/)
 
-Two disk galaxies (heavy core + disk of stars each) on a bound orbit, every star pulling on every other star: N² pairs per step, leapfrog integration. The check is total energy, which must stay constant.
+Two disk galaxies, every particle pulling on every other one, leapfrog integration. The check is total energy, which must stay constant. The first version had a heavy core plus a disk of stars per galaxy on a bound orbit; the tables for 40000 and 100000 stars below were measured with it (the cost of direct N² forces does not depend on the model).
 
 ### Getting the physics right
 
@@ -157,3 +157,49 @@ Break-even at about 100k stars on this Wi-Fi. The laptop gets only 16-17% of the
 
 - 15x the desktop CPU, 35x the laptop. Shared-memory tiling, one thread per star, `rsqrtf`.
 - Adding the 11 CPU ranks halved the speed: at most they could add 7%, and the speed calibration gave them too many stars, so the GPU waited.
+
+### Dark matter
+
+Without dark matter the two cores kept orbiting each other: nothing took energy out of their orbit. Real galaxies sit inside dark matter halos about five to ten times heavier than their stars, and when two halos pass through each other they brake both galaxies (dynamical friction). Each galaxy now has a Plummer-sphere halo with six times the mass of its stars (positions and speeds sampled from its equilibrium distribution, Aarseth, Hénon & Wielen 1974), and the disk speeds include the halo's pull.
+
+- Parabolic orbit: first pass at t ≈ 6 with long tidal tails, two or three more passes, one smooth elliptical galaxy from t ≈ 31 on.
+- 150000 particles (90000 stars, 60000 dark matter), 3000 steps: 9 minutes on the GPU, energy drift 0.007%.
+
+### Barnes-Hut tree
+
+Direct forces cost N² per step: a million particles means 10^12 pairs. The tree code (`--tree`) groups distant particles: an octree built over Morton-sorted particles every step; a cube that looks small enough from a group of 32 nearby particles (size / distance < θ) counts as one point at its centre of mass. Every particle of the group then sums over the same interaction list with the same vectorised loop as the direct code.
+
+One core, 1 million particles (test distribution):
+
+| | Time | Interactions per particle | Force error (rms) |
+|---|---|---|---|
+| direct | ~804 s | 1000000 | |
+| tree, θ = 0.3 | 8.1 s | 11361 | 0.21% |
+| tree, θ = 0.5 | 3.1 s | 4280 | 0.45% |
+| tree, θ = 0.7 | 2.2 s | 3010 | 0.67% |
+
+Building the tree (keys, radix sort, octree) takes 0.07 s for a million particles, so every rank simply builds the whole tree.
+
+Desktop, 1 million particles:
+
+| | s / step |
+|---|---|
+| GPU, direct | 6.44 |
+| 12 ranks, tree, groups in array order, re-sorted every 40 steps | 2.96 |
+| 12 ranks, tree, groups in array order, re-sorted every 5 steps | 0.87 |
+| **12 ranks, tree, groups in fresh Morton order every step** | **0.91** (with or without frequent re-sorting) |
+
+- **Groups must stay compact.** Particles move; 40 steps after a sort, 32 neighbours in memory were no longer neighbours in space and each particle needed 20465 interactions instead of 4800. Taking each rank's particles in the Morton order of the tree that is built every step anyway fixed that without moving any data.
+- **Balance by measured time, not by a model.** Splitting the Morton curve by interaction counts left ranks between 18 and 27 s of compute. Measuring the time of each group and re-splitting after a warm-up step brought them within 7%. Across machines the times are scaled by each machine's speed, and the laptop ended up with 26-28% of the particles and the same compute time as the desktop.
+
+The full merger with a million particles ([video](../images/galaxies_1m.mp4)), 3000 steps on the desktop's 12 ranks: 56 minutes, 1.12 s per step. That is slower than the 0.91 s of the first steps because the merged galaxy is denser, so each particle needs more interactions (6351 on average, against about 4800 at the start). Energy drifts 0.26% over the whole run (the direct code: 0.002%), the price of θ = 0.5. Rebalancing took 87 s of the 3363 s, drawing the frames 76 s.
+
+Tree on the cluster:
+
+| | 150000, ms / step | 1 million, s / step |
+|---|---|---|
+| laptop, 8 | 190 | |
+| desktop, 12 | **119** | **0.89-0.91** |
+| both, 20 | 376 | 3.61 |
+
+The tree made computation 20x cheaper, but every step still sends every position to every machine: 1.8 MB at 150000 particles, 12 MB at a million. Over Wi-Fi that is 70% of the step. Real tree codes only send each machine the coarse part of the remote tree it actually needs (a "locally essential tree"); on this network even that would struggle to beat one machine.

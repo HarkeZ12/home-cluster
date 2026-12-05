@@ -35,15 +35,15 @@ bin/life: life/life.c | bin
 	$(MPICC) $(CFLAGS) $< -o $@
 # -march=native: each machine builds for its own CPU (AVX2 on both here);
 # -ffast-math lets gcc vectorise 1/sqrtf and the sums in the force loop.
-bin/galaxies: nbody/galaxies.c | bin
-	$(MPICC) $(CFLAGS) -O3 -march=native -ffast-math $< -o $@ -lm
+bin/galaxies: nbody/galaxies.c nbody/tree.c nbody/tree.h | bin
+	$(MPICC) $(CFLAGS) -O3 -march=native -ffast-math nbody/galaxies.c nbody/tree.c -o $@ -lm
 
 cuda: | bin
 	$(NVCC) $(NVCCFLAGS) -c hybrid/mandelbrot_gpu.cu -o bin/mandelbrot_gpu.o
 	$(MPICC) $(CFLAGS) -DUSE_CUDA hybrid/mandelbrot_hybrid.c bin/mandelbrot_gpu.o \
 		-L$(CUDA)/lib64 -Wl,-rpath,$(CUDA)/lib64 -lcudart -lstdc++ -o bin/mandelbrot_hybrid
 	$(NVCC) $(NVCCFLAGS) -c nbody/galaxies_gpu.cu -o bin/galaxies_gpu.o
-	$(MPICC) $(CFLAGS) -O3 -march=native -ffast-math -DUSE_CUDA nbody/galaxies.c bin/galaxies_gpu.o \
+	$(MPICC) $(CFLAGS) -O3 -march=native -ffast-math -DUSE_CUDA nbody/galaxies.c nbody/tree.c bin/galaxies_gpu.o \
 		-L$(CUDA)/lib64 -Wl,-rpath,$(CUDA)/lib64 -lcudart -lstdc++ -lm -o bin/galaxies
 
 clean:
