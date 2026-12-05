@@ -2,7 +2,7 @@
 # Copy this repo to another machine (same path there) and build it.
 #
 #   scripts/deploy.sh desktop          # CPU build
-#   scripts/deploy.sh desktop cuda     # CPU build + GPU build of mandelbrot_hybrid
+#   scripts/deploy.sh desktop cuda     # CPU build + GPU builds of mandelbrot_hybrid and galaxies
 #
 # The other machine must have the repo at the same absolute path as this one,
 # because mpirun starts programs by path. If the user names differ, a symlink

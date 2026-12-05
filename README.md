@@ -25,7 +25,7 @@ A two-machine MPI cluster built from what was at home: a laptop on Wi-Fi and a d
 | `tools/pingpong.c` | Latency and bandwidth between two ranks. |
 | `tools/hello.c` | Which rank runs where. |
 
-Every version of Mandelbrot writes a bit-identical image (GPU included), Game of Life ends with the same checksum for any number of processes and any split, and the galaxy simulation conserves total energy to within 0.03%, so speedups are never bought with wrong answers.
+Every version of Mandelbrot writes a bit-identical image (GPU included), Game of Life ends with the same checksum for any number of processes and any split, and the galaxy simulation conserves total energy to within 0.03% with direct forces (0.26% over a whole merger with the tree), so speedups are never bought with wrong answers.
 
 ## Results in short
 
@@ -94,7 +94,7 @@ mpirun --hostfile hosts -np 2 --map-by node ./bin/pingpong
 
 `--use-hwthread-cpus` lets OpenMPI 5 count hyperthreads as slots. `btl_tcp_if_include` / `oob_tcp_if_include` keep MPI traffic on the home network instead of virtual interfaces. To put rank 0 on another machine, list it first in the hostfile. To alternate ranks between machines: `--map-by slot --rank-by node`.
 
-The GPU build (`make cuda`) replaces `bin/mandelbrot_hybrid` on that machine only, so `mpirun` launches "the same" program everywhere while each machine runs its own build. Rank 0 writes `mandelbrot.pgm` on whichever machine it runs.
+The GPU build (`make cuda`) replaces `bin/mandelbrot_hybrid` and `bin/galaxies` on that machine only, so `mpirun` launches "the same" program everywhere while each machine runs its own build. Rank 0 writes `mandelbrot.pgm` on whichever machine it runs.
 
 ## Things that went wrong on the way
 
