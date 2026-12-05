@@ -1,6 +1,8 @@
 bin/
 *.o
 *.pgm
+*.ppm
+/*.mp4
 hosts
 hosts_*
 notes/

@@ -1,5 +1,5 @@
 # make        CPU builds of every program into bin/ (every machine)
-# make cuda   rebuild bin/mandelbrot_hybrid with GPU support (only on the GPU machine)
+# make cuda   rebuild bin/mandelbrot_hybrid and bin/galaxies with GPU support (only on the GPU machine)
 # make clean
 
 MPICC     ?= mpicc
@@ -13,7 +13,7 @@ NVCC      ?= $(CUDA)/bin/nvcc
 # newer glibc math declarations that ship with Ubuntu 26.04.
 NVCCFLAGS ?= -O2 --fmad=false -arch=sm_61 -Wno-deprecated-gpu-targets -ccbin g++-14 -Xcompiler -U_GNU_SOURCE
 
-PROGRAMS = hello pingpong mandelbrot_static mandelbrot_dynamic mandelbrot_hybrid life
+PROGRAMS = hello pingpong mandelbrot_static mandelbrot_dynamic mandelbrot_hybrid life galaxies
 BINS     = $(addprefix bin/,$(PROGRAMS))
 
 all: $(BINS)
@@ -33,11 +33,18 @@ bin/mandelbrot_hybrid: hybrid/mandelbrot_hybrid.c | bin
 	$(MPICC) $(CFLAGS) $< -o $@
 bin/life: life/life.c | bin
 	$(MPICC) $(CFLAGS) $< -o $@
+# -march=native: each machine builds for its own CPU (AVX2 on both here);
+# -ffast-math lets gcc vectorise 1/sqrtf and the sums in the force loop.
+bin/galaxies: nbody/galaxies.c | bin
+	$(MPICC) $(CFLAGS) -O3 -march=native -ffast-math $< -o $@ -lm
 
 cuda: | bin
 	$(NVCC) $(NVCCFLAGS) -c hybrid/mandelbrot_gpu.cu -o bin/mandelbrot_gpu.o
 	$(MPICC) $(CFLAGS) -DUSE_CUDA hybrid/mandelbrot_hybrid.c bin/mandelbrot_gpu.o \
 		-L$(CUDA)/lib64 -Wl,-rpath,$(CUDA)/lib64 -lcudart -lstdc++ -o bin/mandelbrot_hybrid
+	$(NVCC) $(NVCCFLAGS) -c nbody/galaxies_gpu.cu -o bin/galaxies_gpu.o
+	$(MPICC) $(CFLAGS) -O3 -march=native -ffast-math -DUSE_CUDA nbody/galaxies.c bin/galaxies_gpu.o \
+		-L$(CUDA)/lib64 -Wl,-rpath,$(CUDA)/lib64 -lcudart -lstdc++ -lm -o bin/galaxies
 
 clean:
 	rm -rf bin

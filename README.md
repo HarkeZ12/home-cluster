@@ -1,8 +1,10 @@
 # home-cluster
 
-A two-machine MPI cluster built from what was at home: a laptop on Wi-Fi and a desktop running Ubuntu in WSL2, plus the desktop's GTX 1070 through CUDA. Four programs, measured until the numbers made sense.
+A two-machine MPI cluster built from what was at home: a laptop on Wi-Fi and a desktop running Ubuntu in WSL2, plus the desktop's GTX 1070 through CUDA. Five programs, measured until the numbers made sense.
 
-![Mandelbrot](images/mandelbrot.png)
+![Two galaxies colliding, 100000 stars](images/galaxies.webp)
+
+*Two disk galaxies colliding: 100000 stars, every one pulling on every other, 2400 steps in 3.6 minutes on the GTX 1070 ([full video](images/galaxies.mp4)).*
 
 | | Laptop | Desktop |
 |---|---|---|
@@ -18,11 +20,12 @@ A two-machine MPI cluster built from what was at home: a laptop on Wi-Fi and a d
 | `mandelbrot/mandelbrot_static.c` | Rows split evenly, results gathered at the end. The slowest rank decides the time. |
 | `mandelbrot/mandelbrot_dynamic.c` | Master-worker: workers ask for chunks of rows, faster machines take more. Results stream back while others compute. |
 | `hybrid/mandelbrot_hybrid.c` + `mandelbrot_gpu.cu` | The same with one GPU worker; each worker says how big a chunk it wants. |
+| `nbody/galaxies.c` + `galaxies_gpu.cu` | Two colliding galaxies, direct N-body (N² forces). Hierarchical exchange between machines, optional GPU, renders the video above straight into ffmpeg. |
 | `life/life.c` | Game of Life with halo exchange: neighbours swap edge rows every step, like real simulation codes. Equal or speed-weighted row split. |
 | `tools/pingpong.c` | Latency and bandwidth between two ranks. |
 | `tools/hello.c` | Which rank runs where. |
 
-Every version of Mandelbrot writes a bit-identical image (GPU included), and Game of Life ends with the same checksum for any number of processes and any split, so speedups are never bought with wrong answers.
+Every version of Mandelbrot writes a bit-identical image (GPU included), Game of Life ends with the same checksum for any number of processes and any split, and the galaxy simulation conserves total energy to within 0.03%, so speedups are never bought with wrong answers.
 
 ## Results in short
 
@@ -40,6 +43,16 @@ Full tables in [docs/results.md](docs/results.md).
 
 **Game of Life 12000x12000, ms per step**: desktop alone 81-82 every run; both machines 80-133 depending on Wi-Fi.
 
+**Galaxies, 40000 stars, ms per step**
+
+| | Time |
+|---|---|
+| laptop, 8 CPU processes | 374 |
+| desktop, 12 CPU processes | 154 |
+| both, `MPI_Allgatherv` | 1116-1260 |
+| both, hierarchical exchange | 186-206 |
+| desktop GPU | 12.6 |
+
 What the numbers taught:
 
 - **Too little work loses to the network.** With 2000 iterations the cluster took 1.45 s against 0.61 s for the desktop alone: computing got faster by 0.1 s, sending the 6 MB image over Wi-Fi cost 0.75 s.
@@ -49,6 +62,8 @@ What the numbers taught:
 - **Tightly coupled code needs a good network.** Game of Life waits for the slowest edge exchange every step; a 12 KB row takes 10 ms on average and up to 70 ms here. Mandelbrot tolerated Wi-Fi, Game of Life did not. Supercomputers use interconnects with ~1 µs latency for this reason.
 - **Rank placement matters.** Neighbouring ranks on the same machine: 2 of 20 boundaries cross Wi-Fi. Alternating machines: 16 of 20, and twice as slow.
 - **Benchmarks must look like the real work.** Calibrating on a block that fits in cache overrated the laptop, whose memory is slower.
+- **Collectives do not know your network.** `MPI_Allgatherv` over 20 ranks on two machines was 8x slower than one machine: its ring crossed Wi-Fi in almost every step. Gathering per machine first and swapping whole machine blocks once made it 6x faster.
+- **Check the physics, not just the speed.** With too little softening, stars passing close to a core gained energy from nowhere: 23% drift over the collision. Fixing that cost nothing in speed.
 - **One gaming GPU beats the CPU cluster**, and float is 10x faster than double on it (FP64 runs at 1/32 rate on a GTX 1070), at the cost of 0.36% changed pixels.
 - **Measure more than once.** One Game of Life run at 63.8 ms/step looked like a win; repeating it showed noise.
 
@@ -67,6 +82,8 @@ MPI="--use-hwthread-cpus --mca btl_tcp_if_include 192.168.0.0/24 --mca oob_tcp_i
 mpirun $MPI -np 20 --hostfile hosts ./bin/mandelbrot_dynamic 20000 10
 mpirun $MPI -np 20 --hostfile hosts ./bin/mandelbrot_hybrid 20000 10 100 gpu
 mpirun $MPI -np 20 --hostfile hosts ./bin/life 12000 12000 30 auto
+mpirun $MPI -np 20 --hostfile hosts ./bin/galaxies 40000 100 4 none auto hier
+mpirun --use-hwthread-cpus -np 1 ./bin/galaxies 100000 2400 4 galaxies.mp4 auto hier gpu   # on the GPU machine
 mpirun --hostfile hosts -np 2 --map-by node ./bin/pingpong
 ```
 

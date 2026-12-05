@@ -105,3 +105,55 @@ The checksum is identical for 1, 5, 8, 12 and 20 processes and every distributio
 - Every step waits for the slowest exchange. With a 10 ms average and 70 ms worst case per 12 KB row, the two-machine run is erratic and on average no faster than the desktop alone.
 - Turning off Wi-Fi power saving made no measurable difference.
 - One lucky run at 63.8 ms/step looked like a clear win. Three repetitions showed it was noise.
+
+## Colliding galaxies: direct N-body (nbody/)
+
+Two disk galaxies (heavy core + disk of stars each) on a bound orbit, every star pulling on every other star: N² pairs per step, leapfrog integration. The check is total energy, which must stay constant.
+
+### Getting the physics right
+
+Energy drift over the whole collision (4000 stars, t = 0 to 36):
+
+| Time step | Softening | Drift |
+|---|---|---|
+| 0.015 | 0.05 | **23.2%** (stars passing close to a core get kicked out with energy from nowhere) |
+| 0.0075 | 0.05 | 0.20% (works, but twice the steps) |
+| 0.01 | 0.1 | 0.011% |
+| **0.015** | **0.1** | **0.002%** (used) |
+
+### 40000 stars, ms per step
+
+| Configuration | ms / step | G interactions/s |
+|---|---|---|
+| laptop, 8 | 374 | 4.3 |
+| desktop, 12 | **154** | 10.4 |
+| both, 20, flat `MPI_Allgatherv` | 1116-1260 | 1.3-1.4 |
+| both, 20, hierarchical exchange | 186-206 | 7.8-8.6 |
+| desktop GPU (GTX 1070) | **12.6** | **127** |
+| desktop GPU + 11 CPU ranks | 25.3 | 63 |
+
+- **Flat `MPI_Allgatherv` was 8x slower than the desktop alone.** It passes blocks around a ring of 20 ranks in 19 synchronised steps, and the ring crosses Wi-Fi in almost every one of them. The library treats all links as equal.
+- **Hierarchical exchange** (gather to one leader per machine, leaders swap machine blocks once, local broadcast) made the exchange 6x faster, without changing a single number in the result.
+- It still lost to the desktop alone: half of every step was waiting for Wi-Fi.
+
+### When does the CPU cluster pay off?
+
+Exchange grows with N, computation with N². At 100000 stars:
+
+| Configuration | ms / step |
+|---|---|
+| desktop, 12 | 1025 |
+| both, 20, hierarchical | 987, 1010 |
+
+Break-even at about 100k stars on this Wi-Fi. The laptop gets only 16-17% of the stars, and the exchange costs about as much.
+
+### GPU
+
+| Stars | ms / step | G interactions/s |
+|---|---|---|
+| 40000 | 12.6 | 127 |
+| 100000 | 67.7 | 148 |
+| 200000 | 263.6 | 152 |
+
+- 15x the desktop CPU, 35x the laptop. Shared-memory tiling, one thread per star, `rsqrtf`.
+- Adding the 11 CPU ranks halved the speed: at most they could add 7%, and the speed calibration gave them too many stars, so the GPU waited.
